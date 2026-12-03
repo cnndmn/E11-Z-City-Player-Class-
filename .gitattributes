@@ -1,0 +1,14 @@
+# 统一换行与文本处理
+* text=auto eol=lf
+
+*.lua  text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
+*.txt  text eol=lf
+
+# 二进制
+*.wav  binary
+*.mp3  binary
+*.gma  binary
+*.png  binary
+*.jpg  binary
