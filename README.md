@@ -79,7 +79,10 @@ sound/ntf_vo/                       语音文件（第三方音频，不入库�
 
 - **代码**：AGPL-3.0，见 [LICENSE](LICENSE)。
 - **模型 / 材质**：不在本仓库；版权归原作者（Workshop `2900942625`），本项目仅外部引用。
-- **语音**：`sound/ntf_vo/` 为第三方音频素材，作者是：https://steamcommunity.com/id/LUAHACK3R，以及mod界面：https://steamcommunity.com/sharedfiles/filedetails/?id=2813457192。
+- **语音**：`sound/ntf_vo/` 为第三方音频素材，作者是：
+- ttps://steamcommunity.com/id/LUAHACK3R
+- 以及mod界面：
+- https://steamcommunity.com/sharedfiles/filedetails/?id=2813457192
 - 本项目是 Z-City 的社区扩展，与 Z-City、Garry's Mod、Valve 无隶属关系。
 
 第三方组件与致谢见 [THIRD_PARTY.md](THIRD_PARTY.md)，版本记录见 [CHANGELOG.md](CHANGELOG.md)。
