@@ -80,9 +80,7 @@ sound/ntf_vo/                       语音文件（第三方音频，不入库�
 - **代码**：AGPL-3.0，见 [LICENSE](LICENSE)。
 - **模型 / 材质**：不在本仓库；版权归原作者（Workshop `2900942625`），本项目仅外部引用：
 - https://steamcommunity.com/sharedfiles/filedetails/?id=2900942625
-- **语音**： 为第三方音频素材（不受AGPLv3保护，且禁止单独提取再分发，仅限GMod游戏内调用），作者是：
-- https://steamcommunity.com/id/LUAHACK3R
-- 以及mod界面：
+- **语音**： 为第三方音频素材，故不登记到开源代码中。（语音引用的是下面这个）
 - https://steamcommunity.com/sharedfiles/filedetails/?id=2813457192
 - 本项目是 Z-City 的社区扩展，与 Z-City、Garry's Mod、Valve 无隶属关系。
 
