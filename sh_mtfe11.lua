@@ -25,6 +25,7 @@ MTFE11.CFG = {
 
 	-- 护甲钝伤吸收 20%（只作用于穿护甲 + 子弹/霰弹，PreHomigradDamage 前置结算）
 	ARMOR_BLUNT_KEEP = 0.80,
+	IMPACT_KEEP      = 0.80, -- 未击穿时冲击力保留 80%（与钝伤同值）
 
 	-- 防毒不做自定义 hook：直接装备 Z-City 原生 mask2（本体只认它，sv_input.lua:1240）
 
