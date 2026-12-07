@@ -49,6 +49,19 @@ local CLASS_NAME = E11NTF.CLASS_NAME
 local CHAT_SOUND  = "ntf_vo/chat_send.mp3"
 local VOICE_START = "ntf_vo/voice_start.mp3"
 
+-- 痛呼替换音：不加入 NAMED_VOICES 轮盘表，只替换本体痛呼路径
+local PAIN_SOUND = "ntf_vo/pain.mp3"
+
+local function IsPainPhrase(phrase)
+	if not isstring(phrase) then return false end
+	return string.find(phrase, "vo/npc/male01/pain", 1, true) ~= nil
+		or string.find(phrase, "vo/npc/female01/pain", 1, true) ~= nil
+		or string.find(phrase, "vo/npc/female01/ow", 1, true) ~= nil
+		or string.find(phrase, "vo/npc/male01/moan", 1, true) ~= nil
+		or string.find(phrase, "vo/npc/female01/moan", 1, true) ~= nil
+		or string.find(phrase, "cit_pain", 1, true) ~= nil
+end
+
 local function PlayEventSound(ply, snd)
 	if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME or not ply:Alive() then return end
 	if ply.organism and ply.organism.otrub then return end
@@ -94,12 +107,25 @@ if SERVER then
 		PlayEventSound(ply, CHAT_SOUND)
 	end)
 
+	-- 痛呼替换：只接管本体 pain / moan / ow 路径，轮盘句库不变
+	hook.Add("HG_ReplacePhrase", "MTFE11_PainVoice", function(ply, phrase, muffed, pitch)
+		if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME then return end
+		if not IsPainPhrase(phrase) then return end
+		return ply, PAIN_SOUND, muffed, pitch
+	end)
+
+	-- 烧伤惨叫也走同一条痛呼音
+	hook.Add("HG_ReplaceBurnPhrase", "MTFE11_BurnPainVoice", function(ply)
+		if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME then return end
+		return ply, PAIN_SOUND
+	end)
+
 	-- 兜底：若客户端轮盘项替换没生效（hook 顺序），本体仍会发 hg_phrase /
 	--   hg_phrase_context；两个入口都跑 HG_CanDoPhrase(sv_phrases.lua:292/452)。
 	--   九尾狐 → 播 NTF 音并 return true 拒绝本体；其他玩家直接放行（零影响）。
-	--   ★ 极度疼痛时（pain > 60）【不劫持】：把轮盘让给本体原版 "Yell in pain" /
-	--     "Moan in pain"（sv_phrases.lua:313-319 的 bigPainPhrases / painPhrases），
-	--     原版痛呼、原版变调、原版 mask2 闷音都保留。
+	--   ★ 极度疼痛时（pain > 60）【不劫持】：轮盘走本体 "Yell in pain" /
+	--     "Moan in pain"（sv_phrases.lua:313-319），再由 HG_ReplacePhrase 把原版
+	--     pain / moan 音换成九尾狐专属 PAIN_SOUND；变调与 mask2 闷音保留。
 	hook.Add("HG_CanDoPhrase", "MTFE11_PhraseHijack", function(ply)
 		if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME then return end
 		if not ply:Alive() or (ply.organism and ply.organism.otrub) then return true end
