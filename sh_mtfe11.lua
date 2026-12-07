@@ -92,6 +92,13 @@ local CLASS = player.RegClass(CLASS_NAME)
 
 CLASS.CanEmitRNDSound = false -- 不发随机闲聊音（避免混入普通人语音）
 
+if SERVER then
+	-- 只关闭九尾狐的自动独白文字；主动语音轮盘走 HG_CanDoPhrase，不受影响
+	hook.Add("HG_CanThoughts", "MTFE11_NoMonologue", function(ply)
+		if IsValid(ply) and ply.PlayerClassName == CLASS_NAME then return false end
+	end)
+end
+
 --=====================================================================
 -- 外观
 --=====================================================================

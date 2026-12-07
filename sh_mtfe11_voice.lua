@@ -45,6 +45,16 @@ end
 
 local CLASS_NAME = E11NTF.CLASS_NAME
 
+-- 聊天 / 开麦 / 闭麦事件音；闭麦复用聊天音
+local CHAT_SOUND  = "ntf_vo/chat_send.mp3"
+local VOICE_START = "ntf_vo/voice_start.mp3"
+
+local function PlayEventSound(ply, snd)
+	if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME or not ply:Alive() then return end
+	if ply.organism and ply.organism.otrub then return end
+	ply:EmitSound(snd, 75, 100, 1, CHAN_AUTO)
+end
+
 if SERVER then
 	-- ★ 语音替换（点哪条替哪条）：
 	--   ply.mtfe11_currentVoice 只记【本模块】当前正在播的那条，不复用本体 lastPhr
@@ -79,6 +89,11 @@ if SERVER then
 		PlayVoice(ply, net.ReadString())
 	end)
 
+	-- 文字聊天发出时播放；只判九尾狐，其他职业不受影响
+	hook.Add("HG_PlayerSay", "MTFE11_ChatSound", function(ply)
+		PlayEventSound(ply, CHAT_SOUND)
+	end)
+
 	-- 兜底：若客户端轮盘项替换没生效（hook 顺序），本体仍会发 hg_phrase /
 	--   hg_phrase_context；两个入口都跑 HG_CanDoPhrase(sv_phrases.lua:292/452)。
 	--   九尾狐 → 播 NTF 音并 return true 拒绝本体；其他玩家直接放行（零影响）。
@@ -101,6 +116,15 @@ if CLIENT then
 		net.WriteString(snd)
 		net.SendToServer()
 	end
+
+	-- 开麦 / 闭麦事件音；闭麦复用聊天音
+	hook.Add("PlayerStartVoice", "MTFE11_VoiceStartSound", function(ply)
+		PlayEventSound(ply, VOICE_START)
+	end)
+
+	hook.Add("PlayerEndVoice", "MTFE11_VoiceEndSound", function(ply)
+		PlayEventSound(ply, CHAT_SOUND)
+	end)
 
 	-- 只【替换】本体 "Do Phrase" 项（sh_phrases.lua:314-336），不再额外加一项。
 	-- hook 名以 zz 开头，尽量排在本体 "4" 之后；若顺序不巧没匹配到，
