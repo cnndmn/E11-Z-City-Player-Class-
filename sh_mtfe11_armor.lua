@@ -2,13 +2,13 @@
 	九尾狐（MTF-E11）· 护甲系统
 
 	结构照 Combine：hg.armor[torso/head] 注册 + organism.input_list 回调 +
-	additional 碰撞盒层。防护值【分层】：头部 13 / 颈·躯干·上臂·骨盆前后板 14，
+	additional 碰撞盒层。防护值【分层】：头部 13 / 颈·躯干·上臂·骨盆前后板 16，
 	写在各层第 8 项，回调按命中板独立判定。
 	骨盆只有前板+后板（左右侧、底面不设防）；大腿/小腿/前臂不挂层。
 
 	★ protec() 是本体的文件局部函数，这里按同一公式自行实现：
 	    prot = 命中板 rating - 子弹穿透值
-	  伤害削减（钝伤 20% + 身体 1.0）统一在 sh_mtfe11.lua 的 PreHomigradDamage
+	  伤害削减（钝伤 28% + 身体 1.0）统一在 sh_mtfe11.lua 的 PreHomigradDamage
 	  前置结算；本回调只负责转钝伤 / 停子弹 / 削冲击力 / 命中特效。
 	★ GetHitBoxOrgans(model, ent) 的 ent 不能传 nil（内部 ThatPlyIsFemale 会解引用），
 	  否则整个文件加载中断 → 护甲层与 input_list 全不注册、子弹直接穿身。
@@ -21,11 +21,11 @@ E11NTF.armorLoaded = true
 local CLASS_NAME    = (MTFE11 and MTFE11.CLASS_NAME) or "MTFE11"
 local CFG           = (MTFE11 and MTFE11.CFG) or {}
 
--- 分层防弹指数：头部 13 / 颈·躯干·左右上臂·骨盆 14
+-- 分层防弹指数：头部 13 / 颈·躯干·左右上臂·骨盆 16
 --   ★ 每块护甲板的第 8 项 = 该板自己的防弹指数，MTFE11Protect 从 organ[8] 读，
 --     而不是用全局常量 → 不同部位穿透判定各自独立。
 --=====================================================================
-local ARMOR_RATING = 14 -- 颈、躯干、左右上臂、骨盆主值
+local ARMOR_RATING = 16 -- 颈、躯干、左右上臂、骨盆主值
 local HEAD_RATING  = 13 -- 头部（整头一个盒子，不再分面部）
 
 --=====================================================================
@@ -91,7 +91,7 @@ local ARMOR_LAYERS = {
 		{ "mtfe11_armor", 1, Vector(0, 2, 4),    Angle(0, 0, 0), Vector(5.5, 4, 1), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_pelvis_front" },
 		{ "mtfe11_armor", 1, Vector(0, 2, -5.5), Angle(0, 0, 0), Vector(5.5, 4, 1), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_pelvis_back" },
 	},
-	-- 左右大胳膊（上臂）：全向 14（与躯干统一）
+	-- 左右大胳膊（上臂）：全向 16（与躯干统一）
 	["ValveBiped.Bip01_L_UpperArm"] = {
 		{ "mtfe11_armor", 1, Vector(3, -1, 0), Angle(0, 0, 90), Vector(5, 4, 4), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_larm" },
 	},
@@ -179,8 +179,8 @@ if SERVER then
 
 		-- ★ 分层防弹指数：命中哪块板就用哪块板的 rating（organ[8]）。
 		--   本体 sv_input.lua:33 / :51 的 Trace_Bullet / Trace_Blast 都把命中的
-		--   organ 作为第 9 个参数传进回调 → 头部 13 / 颈·躯干·左右上臂 14 各自判定；
-		--   拿不到（旧版层 / 其它路径）时回退到主值 14。
+		--   organ 作为第 9 个参数传进回调 → 头部 13 / 颈·躯干·左右上臂 16 各自判定；
+		--   拿不到（旧版层 / 其它路径）时回退到主值 16。
 		local rating = (organ and tonumber(organ[8])) or ARMOR_RATING
 
 		-- ★ 参考本体【联合军】护甲的 force 机制（sv_equipment.lua:224-227 / :455-465）：
