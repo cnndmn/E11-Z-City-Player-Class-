@@ -2,7 +2,7 @@
 	九尾狐（MTF-E11）· 护甲系统
 
 	结构照 Combine：hg.armor[torso/head] 注册 + organism.input_list 回调 +
-	additional 碰撞盒层。防护值【分层】：头部 13 / 颈·躯干·上臂·骨盆前后板 16，
+	additional 碰撞盒层。防护值【分层】：头部 14 / 颈·躯干·上臂·骨盆前后板 17，
 	写在各层第 8 项，回调按命中板独立判定。
 	骨盆只有前板+后板（左右侧、底面不设防）；大腿/小腿/前臂不挂层。
 
@@ -21,12 +21,12 @@ E11NTF.armorLoaded = true
 local CLASS_NAME    = (MTFE11 and MTFE11.CLASS_NAME) or "MTFE11"
 local CFG           = (MTFE11 and MTFE11.CFG) or {}
 
--- 分层防弹指数：头部 13 / 颈·躯干·左右上臂·骨盆 16
+-- 分层防弹指数：头部 14 / 颈·躯干·左右上臂·骨盆 17
 --   ★ 每块护甲板的第 8 项 = 该板自己的防弹指数，MTFE11Protect 从 organ[8] 读，
 --     而不是用全局常量 → 不同部位穿透判定各自独立。
 --=====================================================================
-local ARMOR_RATING = 16 -- 颈、躯干、左右上臂、骨盆主值
-local HEAD_RATING  = 13 -- 头部（整头一个盒子，不再分面部）
+local ARMOR_RATING = 17 -- 颈、躯干、左右上臂、骨盆主值
+local HEAD_RATING  = 14 -- 头部（整头一个盒子，不再分面部）
 
 --=====================================================================
 -- 1) 护甲数据（躯干 + 头部）
@@ -67,7 +67,7 @@ hg.armor.head["mtfe11_helmet"] = {
 --=====================================================================
 -- 每根骨骼可挂多块板；第 8 项 = 该板防弹指数，第 9 项 = 去重标签
 local ARMOR_LAYERS = {
-	-- 头部：整头一个盒子（13），不再分面部板
+	-- 头部：整头一个盒子（14），不再分面部板
 	--   恢复完整尺寸：中心 (3,-1.5,0) + 半尺寸 (7,7,5)
 	--   → 前后 Y -8.5 ~ +5.5、左右 Z ±5、上下 X ±7，后脑勺/耳朵都包住
 	["ValveBiped.Bip01_Head1"] = {
@@ -76,7 +76,7 @@ local ARMOR_LAYERS = {
 	["ValveBiped.Bip01_Neck1"] = {
 		{ "mtfe11_helmet", 1, Vector(0, 0, 0), Angle(0, 0, 0), Vector(4, 4, 4), Color(250, 255, 0), true, ARMOR_RATING, "mtfe11_neck" },
 	},
-	-- 躯干 / 侧腹：全向 14（侧腹保护由 Spine 这一块提供）
+	-- 躯干 / 侧腹：全向 17（侧腹保护由 Spine 这一块提供）
 	["ValveBiped.Bip01_Spine2"] = {
 		{ "mtfe11_armor", 1, Vector(3, 2, 0), Angle(0, 0, 90), Vector(11, 7, 6), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_chest" },
 	},
@@ -86,12 +86,12 @@ local ARMOR_LAYERS = {
 	["ValveBiped.Bip01_Spine"] = {
 		{ "mtfe11_armor", 1, Vector(3, 2, 0), Angle(0, 0, 0), Vector(7, 7, 8), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_flank" },
 	},
-	-- 骨盆：只有前板 + 后板（侧面、底面不设防），防护 14
+	-- 骨盆：只有前板 + 后板（侧面、底面不设防），防护 17
 	["ValveBiped.Bip01_Pelvis"] = {
 		{ "mtfe11_armor", 1, Vector(0, 2, 4),    Angle(0, 0, 0), Vector(5.5, 4, 1), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_pelvis_front" },
 		{ "mtfe11_armor", 1, Vector(0, 2, -5.5), Angle(0, 0, 0), Vector(5.5, 4, 1), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_pelvis_back" },
 	},
-	-- 左右大胳膊（上臂）：全向 16（与躯干统一）
+	-- 左右大胳膊（上臂）：全向 17（与躯干统一）
 	["ValveBiped.Bip01_L_UpperArm"] = {
 		{ "mtfe11_armor", 1, Vector(3, -1, 0), Angle(0, 0, 90), Vector(5, 4, 4), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_larm" },
 	},
@@ -179,8 +179,8 @@ if SERVER then
 
 		-- ★ 分层防弹指数：命中哪块板就用哪块板的 rating（organ[8]）。
 		--   本体 sv_input.lua:33 / :51 的 Trace_Bullet / Trace_Blast 都把命中的
-		--   organ 作为第 9 个参数传进回调 → 头部 13 / 颈·躯干·左右上臂 16 各自判定；
-		--   拿不到（旧版层 / 其它路径）时回退到主值 16。
+		--   organ 作为第 9 个参数传进回调 → 头部 14 / 颈·躯干·左右上臂 17 各自判定；
+		--   拿不到（旧版层 / 其它路径）时回退到主值 17。
 		local rating = (organ and tonumber(organ[8])) or ARMOR_RATING
 
 		-- ★ 参考本体【联合军】护甲的 force 机制（sv_equipment.lua:224-227 / :455-465）：

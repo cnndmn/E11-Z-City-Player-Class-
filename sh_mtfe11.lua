@@ -14,11 +14,11 @@ MTFE11.CLASS_NAME = "MTFE11" -- 注册名，命令/判定都靠它
 
 MTFE11.CFG = {
 	-- 核心体质字段（直接覆写 organism 字段，幂等）
-	RECOILMUL      = 0.78, -- 后座倍率 0.78
+	RECOILMUL      = 0.74, -- 后座倍率 0.74
 	MELEESPEED     = 1.35, -- 近战伤害乘区 → ply.MeleeDamageMul（本体默认 1；不是 org.meleespeed）
 	-- 血量完全交给本体：默认 5000 + 本体自然回血，不再覆写、不再每帧补段
 	BLEEDINGMUL    = 0.88, -- 流血速率乘区（本体默认 1）→ 比默认慢 12%
-	LEGSTRENGTH    = 1.22, -- 腿力（org.legstrength，本体默认 1）
+	LEGSTRENGTH    = 1.25, -- 腿力（org.legstrength，本体默认 1）
 
 	-- 痛苦入账倍率（恐惧不再改动：九尾狐走本体原版的 fear；受伤倍率本就是 1.0，已删）
 	PAINMUL        = 0.85, -- 抗疼：每次受伤「新增」的痛觉 ×0.85（削 org.painadd 的 delta）
@@ -30,10 +30,10 @@ MTFE11.CFG = {
 	-- 防毒不做自定义 hook：直接装备 Z-City 原生 mask2（本体只认它，sv_input.lua:1240）
 
 	-- 耐力上限交给本体（range=180、max 每帧重算），这里只写回复乘区
-	STAMINA_REGEN       = 1.35, -- 本体默认 1 → +35%
+	STAMINA_REGEN       = 1.15, -- 本体默认 1 → +15%（与移速同步）
 
-	-- 移速 +22%
-	SPEED_MUL      = 1.22,
+	-- 移速 +15%
+	SPEED_MUL      = 1.15,
 }
 
 --=====================================================================
@@ -692,8 +692,8 @@ if SERVER then
 		end
 
 		-- ★ 护甲钝伤吸收 28%，先于身体结算（最高计算优先级：本钩子是伤害链最前置）
-		--   例：穿透指数 15、伤害 100 的子弹（躯干防护 16 时会被击穿；
-		--       头部 13 / 颈·躯干·上臂 16 同理按各自防护值判定）
+		--   例：穿透指数 15、伤害 100 的子弹（躯干防护 17 时会被击穿；
+		--       头部 14 / 颈·躯干·上臂 17 同理按各自防护值判定）
 		--   100 → 护甲扣 28 → 72（身体端不再额外乘任何系数）
 		if armored and dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT) then
 			dmgInfo:ScaleDamage(CFG.ARMOR_BLUNT_KEEP)
