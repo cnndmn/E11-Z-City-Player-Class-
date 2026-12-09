@@ -7,7 +7,8 @@
 =====================================================================]]
 
 E11NTF = E11NTF or {}
-E11NTF.CLASS_NAME = "MTFE11"
+-- 类名单一来源：主文件 MTFE11.CLASS_NAME（缺省才回退字符串，避免两处硬编码漂移）
+E11NTF.CLASS_NAME = (MTFE11 and MTFE11.CLASS_NAME) or "MTFE11"
 
 -- 网络串：只在【服务端】注册 —— GMod 会把服务端的网络串表自动同步给客户端，
 --   客户端 net.Start 用名字即可发送，无需（也不能）在客户端调用 util.AddNetworkString。
@@ -120,6 +121,20 @@ if SERVER then
 		return ply, PAIN_SOUND
 	end)
 
+	-- 极度疼痛自动痛呼：参考本体 furry/sv_furry.lua:130-142 的 Org Think 原生写法
+	-- pain >= 60 是本体 "Yell in pain" 阈值；随机触发 + 10~25 秒冷却，避免连喊。
+	hook.Add("Org Think", "MTFE11_AutoPainVoice", function(owner, org)
+		if not IsValid(owner) or owner.PlayerClassName ~= CLASS_NAME then return end
+		if not org or not owner:Alive() or org.otrub or (org.pain or 0) < 60 then return end
+		if (owner.mtfe11_autoPainCD or 0) > CurTime() then return end
+		if math.random(1, 50) ~= 1 then return end
+
+		local muffed = owner.armors and owner.armors["face"] == "mask2"
+		owner:EmitSound(PAIN_SOUND, muffed and 65 or 75, owner.VoicePitch or 100, 1, CHAN_AUTO, 0, muffed and 16 or 0)
+		owner.mtfe11_autoPainCD = CurTime() + math.Rand(10, 25)
+		owner.lastPhr = PAIN_SOUND
+	end)
+
 	-- 兜底：若客户端轮盘项替换没生效（hook 顺序），本体仍会发 hg_phrase /
 	--   hg_phrase_context；两个入口都跑 HG_CanDoPhrase(sv_phrases.lua:292/452)。
 	--   九尾狐 → 播 NTF 音并 return true 拒绝本体；其他玩家直接放行（零影响）。
@@ -166,7 +181,6 @@ if CLIENT then
 		--   这里不替换，原版痛呼照常走（服务端也同步放行，见 MTFE11_PhraseHijack）
 		if (org.pain or 0) > 60 then return end
 
-		hg = hg or {}
 		local opts = hg.radialOptions
 		if not opts then return end
 

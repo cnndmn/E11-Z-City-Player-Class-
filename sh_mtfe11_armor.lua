@@ -2,7 +2,7 @@
 	九尾狐（MTF-E11）· 护甲系统
 
 	结构照 Combine：hg.armor[torso/head] 注册 + organism.input_list 回调 +
-	additional 碰撞盒层。防护值【分层】：头部 14 / 颈·躯干·上臂·骨盆前后板 17，
+	additional 碰撞盒层。防护值【分层】：头部 9.5 / 颈·躯干·上臂·骨盆前后板 13，
 	写在各层第 8 项，回调按命中板独立判定。
 	骨盆只有前板+后板（左右侧、底面不设防）；大腿/小腿/前臂不挂层。
 
@@ -18,15 +18,14 @@ E11NTF = E11NTF or {}
 if E11NTF.armorLoaded then return end
 E11NTF.armorLoaded = true
 
-local CLASS_NAME    = (MTFE11 and MTFE11.CLASS_NAME) or "MTFE11"
 local CFG           = (MTFE11 and MTFE11.CFG) or {}
 
--- 分层防弹指数：头部 14 / 颈·躯干·左右上臂·骨盆 17
+-- 分层防弹指数：头部 9.5 / 颈·躯干·左右上臂·骨盆 13
 --   ★ 每块护甲板的第 8 项 = 该板自己的防弹指数，MTFE11Protect 从 organ[8] 读，
 --     而不是用全局常量 → 不同部位穿透判定各自独立。
 --=====================================================================
-local ARMOR_RATING = 17 -- 颈、躯干、左右上臂、骨盆主值
-local HEAD_RATING  = 14 -- 头部（整头一个盒子，不再分面部）
+local ARMOR_RATING = 13   -- 颈、躯干、左右上臂、骨盆主值
+local HEAD_RATING  = 9.5  -- 头部（整头一个盒子，不再分面部）
 
 --=====================================================================
 -- 1) 护甲数据（躯干 + 头部）
@@ -44,7 +43,6 @@ hg.armor.torso["mtfe11_armor"] = {
 	model = "", femPos = Vector(0, 0, 0), scale = 1, femscale = 1,
 	effect = "MetalSpark", surfaceprop = 77, mass = 8,
 	ScrappersSlot = "Armor", nodrop = true, Spawnable = false,
-	whitelistClasses = { [CLASS_NAME] = true },
 }
 
 hg.armor.head["mtfe11_helmet"] = {
@@ -54,7 +52,6 @@ hg.armor.head["mtfe11_helmet"] = {
 	model = "", viewmaterial = false, femPos = Vector(0, 0, 0), scale = 1, femscale = 1,
 	effect = "MetalSpark", surfaceprop = 77, mass = 3,
 	ScrappersSlot = "Armor", nodrop = true, Spawnable = false,
-	whitelistClasses = { [CLASS_NAME] = true },
 }
 
 --=====================================================================
@@ -67,7 +64,7 @@ hg.armor.head["mtfe11_helmet"] = {
 --=====================================================================
 -- 每根骨骼可挂多块板；第 8 项 = 该板防弹指数，第 9 项 = 去重标签
 local ARMOR_LAYERS = {
-	-- 头部：整头一个盒子（14），不再分面部板
+	-- 头部：整头一个盒子（13），不再分面部板
 	--   恢复完整尺寸：中心 (3,-1.5,0) + 半尺寸 (7,7,5)
 	--   → 前后 Y -8.5 ~ +5.5、左右 Z ±5、上下 X ±7，后脑勺/耳朵都包住
 	["ValveBiped.Bip01_Head1"] = {
@@ -76,7 +73,7 @@ local ARMOR_LAYERS = {
 	["ValveBiped.Bip01_Neck1"] = {
 		{ "mtfe11_helmet", 1, Vector(0, 0, 0), Angle(0, 0, 0), Vector(4, 4, 4), Color(250, 255, 0), true, ARMOR_RATING, "mtfe11_neck" },
 	},
-	-- 躯干 / 侧腹：全向 17（侧腹保护由 Spine 这一块提供）
+	-- 躯干 / 侧腹：全向 13（侧腹保护由 Spine 这一块提供）
 	["ValveBiped.Bip01_Spine2"] = {
 		{ "mtfe11_armor", 1, Vector(3, 2, 0), Angle(0, 0, 90), Vector(11, 7, 6), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_chest" },
 	},
@@ -86,12 +83,12 @@ local ARMOR_LAYERS = {
 	["ValveBiped.Bip01_Spine"] = {
 		{ "mtfe11_armor", 1, Vector(3, 2, 0), Angle(0, 0, 0), Vector(7, 7, 8), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_flank" },
 	},
-	-- 骨盆：只有前板 + 后板（侧面、底面不设防），防护 17
+	-- 骨盆：只有前板 + 后板（侧面、底面不设防），防护 13
 	["ValveBiped.Bip01_Pelvis"] = {
 		{ "mtfe11_armor", 1, Vector(0, 2, 4),    Angle(0, 0, 0), Vector(5.5, 4, 1), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_pelvis_front" },
 		{ "mtfe11_armor", 1, Vector(0, 2, -5.5), Angle(0, 0, 0), Vector(5.5, 4, 1), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_pelvis_back" },
 	},
-	-- 左右大胳膊（上臂）：全向 17（与躯干统一）
+	-- 左右大胳膊（上臂）：全向 13（与躯干统一）
 	["ValveBiped.Bip01_L_UpperArm"] = {
 		{ "mtfe11_armor", 1, Vector(3, -1, 0), Angle(0, 0, 90), Vector(5, 4, 4), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_larm" },
 	},
@@ -99,6 +96,9 @@ local ARMOR_LAYERS = {
 		{ "mtfe11_armor", 1, Vector(3, -1, 0), Angle(0, 0, 90), Vector(5, 4, 4), Color(255, 242, 0), true, ARMOR_RATING, "mtfe11_rarm" },
 	},
 }
+
+-- 主文件据此做“命中点是否落在甲板内”判定；主文件先加载，运行时再读这张表
+E11NTF.ARMOR_LAYERS = ARMOR_LAYERS
 
 -- 共享器官模板（male / female 两张全局表）只插一次板：
 --   以前每次 Player Spawn 都会把 9 块板在整张表里重扫一遍，没必要。
@@ -157,6 +157,9 @@ if SERVER then
 	--   现在同一弹种只查一次。缓存的只是查表结果，判定公式与数值完全不变。
 	local penCache = {}
 
+	-- 逐发记账：这一发被护甲挡住（弱键，dmgInfo 回收后自动清）
+	local blockedHits = setmetatable({}, { __mode = "k" })
+
 	-- ★ 突甲性能：冲锋枪连射时每发子弹都会走 MTFE11Protect。这里把两处最贵的
 	--   纯表现操作压掉（护甲判定本身一发都不少）：
 	--   1) 命中特效/撞击声按玩家节流（0.06 秒最多一次）；
@@ -179,11 +182,12 @@ if SERVER then
 
 		-- ★ 分层防弹指数：命中哪块板就用哪块板的 rating（organ[8]）。
 		--   本体 sv_input.lua:33 / :51 的 Trace_Bullet / Trace_Blast 都把命中的
-		--   organ 作为第 9 个参数传进回调 → 头部 14 / 颈·躯干·左右上臂 17 各自判定；
-		--   拿不到（旧版层 / 其它路径）时回退到主值 17。
+		--   organ 作为第 9 个参数传进回调 → 头部 9.5 / 颈·躯干·左右上臂 13 各自判定；
+		--   拿不到（旧版层 / 其它路径）时回退到主值 13。
 		local rating = (organ and tonumber(organ[8])) or ARMOR_RATING
 
-		-- ★ 参考本体【联合军】护甲的 force 机制（sv_equipment.lua:224-227 / :455-465）：
+		-- ★ 参考本体【联合军】护甲的 force 机制（sv_equipment.lua:224-227 的 protec 首行
+		--   槽位检查，联合军各 cmb_* 回调前 force=true 跳过，见 :401-508）：
 		--   本体 protec 首行是
 		--     if not force and org.owner.armors[placement] ~= armor then return 0 end
 		--   Combine 的每个 input_list.cmb_* 调用前都设 force=true 跳过这次槽位检查，
@@ -248,12 +252,14 @@ if SERVER then
 
 		if prot < 0 then
 			-- 击穿：伤害削减已由 PreHomigradDamage 结算，这里只放行子弹
+			blockedHits[dmgInfo] = nil
 			return 0
 		end
 
 		-- 未击穿：转钝伤并把子弹停在这一层（不要再 ScaleDamage，会二次扣减）
-		-- 冲击力按 CFG.IMPACT_KEEP 削减，与钝伤 CFG.ARMOR_BLUNT_KEEP 同值；未填回退本体 0.4
-		local impactMul = CFG.IMPACT_KEEP or CFG.ARMOR_BLUNT_KEEP or 0.4
+		-- 冲击力按 CFG.ARMOR_BLUNT_KEEP 削减（与钝伤吸收同值，旧 IMPACT_KEEP 已并入）
+		blockedHits[dmgInfo] = true
+		local impactMul = CFG.ARMOR_BLUNT_KEEP or 0.4 -- 与钝伤同值（旧 IMPACT_KEEP 已并入）
 		dmgInfo:SetDamageType(DMG_CLUB)
 		dmgInfo:SetDamageForce(dmgInfo:GetDamageForce() * impactMul)
 
@@ -271,6 +277,20 @@ if SERVER then
 	hg.organism.input_list["mtfe11_helmet"] = function(org, bone, dmg, dmgInfo, boneindex, dir, hit, ricochet, organ)
 		return MTFE11Protect(org, bone, dmg, dmgInfo, "head", "mtfe11_helmet", boneindex, dir, hit, ricochet, organ)
 	end
+
+	-- 未击穿不留伤口 / 不流血：本体 sv_input.lua:882 调本钩子，:884 只要
+	-- hook_info.restricted 为真就跳过 AddWound。活人和尸体共用 dmgInfo 记账，
+	-- 所以尸体被未击穿的子弹打中也同样不留枪伤。
+	hook.Add("PreHomigradDamageBulletBleedAdd", "MTFE11_NoWoundWhenBlocked", function(ent, org, dmgInfo, hitgroup, harm, hitBoxs, inputHole, hook_info)
+		if not hook_info or not blockedHits[dmgInfo] then return end
+		hook_info.restricted = true
+		hook_info.bleed = 0
+	end)
+
+	-- 清理逐发标记：HomigradDamage 排在 wound 结算之后，必定跑到
+	hook.Add("HomigradDamage", "MTFE11_BlockedCleanup", function(ply, dmgInfo)
+		if dmgInfo then blockedHits[dmgInfo] = nil end
+	end)
 
 	-- 插入器官层：male / female 模板全局共享，任何一名玩家出生时确保一次即可
 	hook.Add("Player Spawn", "MTFE11_ArmorLayerInit", EnsureArmorLayers)
@@ -308,9 +328,8 @@ if SERVER then
 	hook.Add("RagdollDeath", "MTFE11_CorpseArmor", function(ply, ragdoll)
 		if not IsValid(ply) or not IsValid(ragdoll) then return end
 
-		-- 三选一即可认定为九尾狐，避免依赖 PlayerClassName / mtfe11_class 的时序
-		local isMTF = ply.PlayerClassName == CLASS_NAME
-			or ply.mtfe11_class == CLASS_NAME
+		-- 三选一即可认定为九尾狐（类名 helper 由主文件提供，避免重复实现）
+		local isMTF = (E11NTF.IsMTF and E11NTF.IsMTF(ply))
 			or (ply.armors and (ply.armors["torso"] == "mtfe11_armor" or ply.armors["head"] == "mtfe11_helmet"))
 		if not isMTF then return end
 

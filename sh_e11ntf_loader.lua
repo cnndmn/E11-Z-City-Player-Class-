@@ -41,13 +41,10 @@ local function IsWorkshopMounted(wsid)
 end
 
 local function GetMissingRequirements()
-	-- ★ 能力优先：player.RegClass + hg 就位 = Z-City（本体 或 ISM 分支）已加载。
+	-- ★ 能力优先：player.RegClass + hg 就位 = Z-City 本体已加载。
 	--   不再只认工坊编号——engine.GetAddons 看不到"文件夹安装"的插件，
 	--   只按编号判会把正常的服务器判成"缺前置"，整个包都不加载。
 	if player and player.RegClass and hg then return {} end
-
-	-- ★ ISM 心理健康分支本身就是完整的 Z-City 分支，挂了它也算前置齐了
-	if IsWorkshopMounted("3811532552") then return {} end
 
 	local missing = {}
 	for name, wsid in pairs(REQUIRED_ADDONS) do

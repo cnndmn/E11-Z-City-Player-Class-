@@ -24,8 +24,8 @@ MTFE11.CFG = {
 	PAINMUL        = 0.85, -- 抗疼：每次受伤「新增」的痛觉 ×0.85（削 org.painadd 的 delta）
 
 	-- 护甲钝伤吸收 28%（只作用于穿护甲 + 子弹/霰弹，PreHomigradDamage 前置结算）
+	--   同一数值也用于"未击穿时冲击力削减"（旧 IMPACT_KEEP 已并入，避免两处同值漂移）
 	ARMOR_BLUNT_KEEP = 0.72,
-	IMPACT_KEEP      = 0.72, -- 未击穿时冲击力保留 72%（与钝伤同值）
 
 	-- 防毒不做自定义 hook：直接装备 Z-City 原生 mask2（本体只认它，sv_input.lua:1240）
 
@@ -45,6 +45,13 @@ local MODEL_PATH = "models/scp_cb_hd/humans/mtf/mtf_e11_pm.mdl"
 local CLASS_NAME = MTFE11.CLASS_NAME
 local CFG = MTFE11.CFG
 
+-- 归属判定：PlayerClassName 或 mtfe11_class 任一命中都算九尾狐。
+--   ★ 全文件（以及护甲文件）只此一处定义，避免 5 处手写判定漂移。
+local function IsMTF(ent)
+	return IsValid(ent) and (ent.PlayerClassName == CLASS_NAME or ent.mtfe11_class == CLASS_NAME)
+end
+E11NTF.IsMTF = IsMTF
+
 --=====================================================================
 -- Z-City 显示名前缀 + 名字颜色（只作用于 Z-City 内，不改 GMod 原生名称）
 --   本体 fake/cl_fake.lua:567-579 定义 GetPlayerName() = GetNWString("PlayerName","")；
@@ -52,7 +59,7 @@ local CFG = MTFE11.CFG
 --   也都在自己的 CLASS.On 里用 SetNWString("PlayerName", ...) 设显示名。
 --   ★ 前缀只写这条 NW 字符串；ply:Nick()（GMod 原生名 / 计分板 / Steam 名）不受影响。
 --   ★ NWString 是纯文本，装不下颜色 → 颜色走本体统一的 PlayerColor（NWVector）：
---     cl_hud.lua:380 自己名字 / cl_chat.lua:21 聊天 / zchat/sh_chat.lua:259 控制台
+--     cl_hud.lua:380 自己名字 / cl_chat.lua:21 聊天 / zchat/sh_chat.lua:260 控制台
 --     Rebel / SWAT / Combine 等职业也都是在 CLASS.On 里 SetPlayerColor 上色。
 --     它只给"标记了 bSetColor 的配件"染色（new_appearance/cl_init.lua:155），不染本体模型。
 --=====================================================================
@@ -124,6 +131,20 @@ local function ApplyBuffs(ply)
 	ply.MeleeDamageMul = CFG.MELEESPEED
 end
 
+-- 体质补挂：organism 可能晚于本函数一帧才建好 → 重试 0.1s×10，不靠固定次数猜时序
+--   （结构参考 NU7 sh_mtfhd.lua:430 与本体 Gordon 的 createhev 写法：能拿到就立刻写）
+local function ApplyBuffsWhenReady(ply, tries)
+	if not IsMTF(ply) then return end -- 换职业/死亡后自动停止重试
+	if ply.organism then
+		ApplyBuffs(ply)
+		return
+	end
+	tries = (tries or 0) + 1
+	if tries <= 10 then
+		timer.Simple(0.1, function() ApplyBuffsWhenReady(ply, tries) end)
+	end
+end
+
 --=====================================================================
 -- 护甲穿戴（躯干 + 头部）
 --=====================================================================
@@ -151,7 +172,7 @@ local FACE_ARMOR = "mask2"
 -- face 槽兜底：别的插件直接写 ply.armors（旧存档 / 掉落替换 / 换职业残留）
 --   会绕过 hg.AddArmor → 这里把戴错的 face 件摘掉（只清表 + SyncArmor，不掉实体）
 local function EnforceFaceArmor(ply)
-	if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME then return end
+	if not IsMTF(ply) then return end
 	local armors = ply.armors
 	if not armors then return end
 	local cur = armors["face"]
@@ -259,47 +280,16 @@ if SERVER then
 		end
 	end
 
-	-- 限制：face 槽只允许 mask2（见上面 CanEquipArmor 钩子 + EnforceFaceArmor）
-	--       内置夜视仪锁在 EYES 槽，不能脱也不能换（见下面 2 / 3）
-	local wrapped = {}
+	-- face 槽只允许 mask2（CanEquipArmor 钩子 + EnforceFaceArmor，见上）。
+	-- ★ 内置夜视仪【不锁】：脱戴、交换、丢弃全走本体 ENT:CanWear / Use / Unwear
+	--   （本体在槽位冲突时会自动脱下旧件再穿新件）；重生时 EnsureGear 会补回来。
+	--   参考落锤 sh_mtfhd_gear.lua:9 —— 不包装装备原型，少一处全局侵入。
 
-	local function WrapGear()
-		local base = scripted_ents.Get("ent_zcity_equipment_base")
-		if not base then return end
-
-		-- 2) 新装备系统：九尾狐不能再戴第二件 EYES 装备（别的夜视仪 / 护目镜）
-		if not wrapped.use and base.Use then
-			wrapped.use = true
-			local origUse = base.Use
-			function base:Use(entUser, ...)
-				if IsValid(entUser) and entUser.PlayerClassName == CLASS_NAME
-					and self.SlotOccupation and self.SlotOccupation[EYES_SLOT] then
-					return
-				end
-				return origUse(self, entUser, ...)
-			end
-		end
-
-		-- 3) 内置夜视仪不能手动脱下；死亡转移走 noChange=true，放行（否则尸体上没有）
-		if not wrapped.unwear and base.Unwear then
-			wrapped.unwear = true
-			local origUnwear = base.Unwear
-			function base:Unwear(entUser, bNoMats, noChange)
-				if not noChange and IsValid(entUser) and entUser.PlayerClassName == CLASS_NAME
-					and self:GetClass() == NVG_ENT then
-					return
-				end
-				return origUnwear(self, entUser, bNoMats, noChange)
-			end
-		end
-	end
-	timer.Simple(0, WrapGear)
-	timer.Simple(1, WrapGear) -- 补一次：scripted_ents 万一晚注册（已包装的会跳过）
-
-	-- 4) 爆头：夜视仪随脑袋一起没（死亡时已随 ItemsTransfered 转移到尸体上，这里直接删）
+	-- 爆头：夜视仪随脑袋一起没（死亡时已随 ItemsTransfered 转移到尸体上，这里直接删）
+	local explodeWrapped = false
 	local function WrapExplodeHead()
-		if wrapped.explode or not hg.ExplodeHead then return end
-		wrapped.explode = true
+		if explodeWrapped or not hg.ExplodeHead then return end
+		explodeWrapped = true
 		local orig = hg.ExplodeHead
 		function hg.ExplodeHead(ent, ...)
 			local res = orig(ent, ...)
@@ -310,7 +300,8 @@ if SERVER then
 			return res
 		end
 	end
-	timer.Simple(0, WrapExplodeHead)
+	WrapExplodeHead()
+	hook.Add("InitPostEntity", "MTFE11_WrapExplode", WrapExplodeHead)
 
 	--=====================================================================
 	-- 新版夜视仪开关（只服务九尾狐自己那台 ent_new_nvg_base）
@@ -362,7 +353,6 @@ if CLIENT then
 		local nvg = FindNVG(ply)
 		if not IsValid(nvg) then return end
 
-		hg = hg or {}
 		hg.radialOptions = hg.radialOptions or {}
 		hg.radialOptions[#hg.radialOptions + 1] = {
 			[1] = function(mouseClick)
@@ -372,108 +362,6 @@ if CLIENT then
 		}
 	end)
 end
-
---=====================================================================
--- ISM（RemorseISM）运行时检测 —— 有就启用，没有就不运行
---   工坊：3811532552（仅作文档标识）
---   ★ 不依赖加载顺序：免疫钩子常驻，每次触发时看 ISM 的接口在不在。
---     先挂 ISM、先挂九尾狐、中途补挂，全都不用管，订阅后直接能用。
---   ★ 不用 engine.GetAddons() 判工坊编号：它只列 .gma，看不到文件夹安装的插件，
---     会误判成"没有"；接口在不在，才是"已加载并启用"的直接证据。
---   ★ 只在服务端注册；ISM 不在时每 tick 只多两三次 nil 判断，可忽略。
---=====================================================================
-local function ISMActive()
-	return hg ~= nil and hg.organism ~= nil and (
-		hg.organism.AddPanicAttack ~= nil
-		or (hg.organism.module ~= nil and hg.organism.module.depression ~= nil)
-	)
-end
-
---=====================================================================
--- 抑郁免疫（ISM / Remorse 心理健康分支专用，普通 Z-City 自动跳过）
---   本体 sv_depression.lua 的 module[2] 每 tick 累加 org.depression（上限 1.0）：
---     pain>60 / fear>3 / blood<3500 / 流血>5 / o2<15 / 卧伤·骨折 / 温度<35 /
---     恐慌发作 / 截肢 / depressionadd（hg.organism.AddDepression 事件入账）
---   本体自己的关闭方式是 hg.organism.IsMentalDisabled()（全服 gamemode 开关，不能动），
---   它做的就是：depression / depressionadd / depressionBlood 三值归零 + 结束自残。
---   ★ 本钩子注册在 "Org Think" 的 "Main" 之后（模块在 HomigradRun 才加载）→ 每 tick
---     在本体算完之后对九尾狐执行同样的归零，等效"个人免疫"，不改本体任何文件。
---   ★ 值恒为 0 → 0.25/0.35/0.5 阶段念头、0.65 阴暗念头、0.4 自残、屏幕效果都不会触发。
---   ★ 数值隔离：只改这名玩家自己的 organ 表（org.owner + 类名双重校验），
---     不碰 hg.organism.IsMentalDisabled 这类全服开关、不遍历别人、不改模块默认值
---     → 其他玩家的抑郁数值照常走本体逻辑，九尾狐的"差异"不会被摊平。
---
---   【出处与许可 / AGPL-3.0】
---     组件：RemorseISM（Z-City 健康分支）  https://github.com/kazoo43/remorseism
---     许可：GNU Affero General Public License v3.0（见该仓库 LICENSE）
---     参考：lua/homigrad/organism/tier_1/modules/sv_depression.lua:415-425
---           （本体在 IsMentalDisabled() 关闭时做的正是三值归零 + EndSelfHarm）
---     上游：Z-City  https://github.com/uzelezz123/Z-City （同为 AGPL-3.0）
---     说明：本段是按上述实现的"语义"重写为按玩家生效，未复制其源码；
---           依 AGPL-3.0 §5(a) 标注来源与改动。详见插件根目录 NOTICE.md。
---=====================================================================
-if SERVER then
-	hook.Add("Org Think", "MTFE11_DepressionImmune", function(owner, org)
-		-- 运行时检测：ISM 没装 / 还没加载 → 本钩子什么都不做
-		if not ISMActive() then return end
-		if not org or not IsValid(owner) then return end
-		-- 数值隔离：只写「本玩家自己的」organ 表，绝不碰全服开关或别人的表
-		if org.owner ~= owner then return end
-		if owner.PlayerClassName ~= CLASS_NAME and owner.mtfe11_class ~= CLASS_NAME then return end
-		-- 该 ISM 版本若没有抑郁模块 → 跳过（只装了恐慌部分的情况）
-		if not (hg.organism.module and hg.organism.module.depression) then return end
-
-		org.depression = 0
-		org.depressionadd = 0
-		org.depressionBlood = 0
-		if owner.selfharming and hg.organism.EndSelfHarm then hg.organism.EndSelfHarm(owner) end
-	end)
-end
-
---=====================================================================
--- 恐慌发作免疫（ISM 专用，普通 Z-City 自动跳过）
---   本体 sv_organism.lua 的逐 tick 状态机：
---     hg.organism.AddPanicAttack(org, amount) 把事件（受击 / 爆炸 / 目睹死亡…）
---     以 0.4 的增益系数写进 org.panicattackadd，再按 rise(10s)/decay(200s) 逼近
---     org.panicattack；≥ 0.45 时置 org.panicattackActive = true →
---     方向感紊乱 + 肾上腺素 + 每 15 秒 1% 心跳停止 + 体力消耗 ×1.35
---     （sv_stamina.lua:88）+ 0.55 以上客户端屏幕特效/音效。
---   本体自己的关闭方式（IsMentalDisabled）在该段里做的正是：
---     panicattack / panicattackadd 归零 + panicattackActive = false。
---   ★ 同样注册在 "Org Think" 的 "Main" 之后 → 每 tick 在本体算完之后再清，等效个人免疫。
---   ★ 只清数值与激活位，不拦 AddPanicAttack 的调用：积满 0.45 需要多次事件，
---     而本钩子每秒执行 10 次，缓冲永远起不来。
---   ★ 数值隔离：只改这名玩家自己的 organ 表（org.owner + 类名双重校验），
---     不碰全服开关、不遍历别人、不改 sv_organism 的局部常量
---     → 其他玩家的恐慌发作照常触发。
---
---   【出处与许可 / AGPL-3.0】
---     组件：RemorseISM（Z-City 健康分支）  https://github.com/kazoo43/remorseism
---     许可：GNU Affero General Public License v3.0（见该仓库 LICENSE）
---     参考：lua/homigrad/organism/tier_1/sv_organism.lua:658-712（恐慌发作状态机）
---     上游：Z-City  https://github.com/uzelezz123/Z-City （同为 AGPL-3.0）
---     说明：按上述实现的语义重写为按玩家清零，未复制其源码；
---           依 AGPL-3.0 §5(a) 标注来源与改动。详见插件根目录 NOTICE.md。
---=====================================================================
-if SERVER then
-	hook.Add("Org Think", "MTFE11_PanicAttackImmune", function(owner, org)
-		-- 运行时检测：ISM 没装 / 还没加载 → 不运行
-		if not ISMActive() then return end
-		if not org or not IsValid(owner) then return end
-		-- 数值隔离：只写「本玩家自己的」organ 表，绝不碰全服开关或别人的表
-		if org.owner ~= owner then return end
-		if owner.PlayerClassName ~= CLASS_NAME and owner.mtfe11_class ~= CLASS_NAME then return end
-		-- 该 ISM 版本若没有恐慌接口 → 跳过
-		if not hg.organism.AddPanicAttack then return end
-		-- 已经是 0 且未激活 → 不写字段，省掉每 tick 的冗余赋值
-		if (org.panicattack or 0) == 0 and (org.panicattackadd or 0) == 0 and not org.panicattackActive then return end
-
-		org.panicattack = 0
-		org.panicattackadd = 0
-		org.panicattackActive = false
-	end)
-end
-
 
 --=====================================================================
 -- 职业进入 / 离开
@@ -531,10 +419,10 @@ function CLASS.On(self, subClass)
 	end
 	self:SetPlayerColor(ZC_NAME_COLOR:ToVector())
 
-	-- 体质增益 + 护甲穿戴（延迟一帧等 organism 初始化）
+	-- 体质增益 + 护甲穿戴（organism 未就绪时由 ApplyBuffsWhenReady 自动重试）
 	timer.Simple(0, function()
 		if not IsValid(self) or self.mtfe11_class ~= CLASS_NAME then return end
-		ApplyBuffs(self)
+		ApplyBuffsWhenReady(self)
 		ApplyArmor(self)
 	end)
 
@@ -615,7 +503,8 @@ function CLASS.GiveEquipment(self, subClass)
 	end
 
 	-- 泰瑟枪本体只给 1 发弹匣、没有备用弹（Primary.DefaultClip=1），
-	--   照本体 criresp 模式（sv_criresp.lua:304-306）的做法补一点备用弹匣
+	--   照本体给泰瑟补备用弹匣的惯例补一点（旧版 sv_criresp.lua 已在新构建中移除，
+	--   但 GiveAmmo 到 "Taser Cartridge" 的写法仍然有效）
 	local taser = ply:GetWeapon("weapon_taser")
 	if IsValid(taser) then
 		ply:GiveAmmo(4, taser:GetPrimaryAmmoType(), true)
@@ -652,23 +541,71 @@ if SERVER then
 		return ply
 	end
 
-	-- 是否穿着九尾狐护甲：活人看归属玩家，尸体看受伤实体本身
-	--   （死亡时 sh_mtfe11_armor.lua 的 RagdollDeath 会往 ragdoll.armors 写护甲表）
-	local function HasMTFArmor(a, b)
-		if IsValid(a) and a.armors and
-			(a.armors["torso"] == "mtfe11_armor" or a.armors["head"] == "mtfe11_helmet") then
-			return true
+	-- 是否穿着九尾狐护甲：单参，活人传玩家、尸体传自己（调用处按需传两次）
+	local function HasMTFArmor(ent)
+		return IsValid(ent) and ent.armors ~= nil
+			and (ent.armors["torso"] == "mtfe11_armor" or ent.armors["head"] == "mtfe11_helmet")
+	end
+
+	-- 命中点是否落在甲板局部盒内（只在这里吃钝伤吸收）。
+	-- hitgroup 在本体这版不可靠，而且手臂 hitgroup 会把前臂/手也算进去；
+	-- 直接按甲板骨骼位置 + 半尺寸判定，没甲的腿/手/前臂完全不吃减伤。
+	local localAng = Angle(0, 0, 0)
+	local HIT_TOL = 2
+
+	-- ★ 性能：LookupBone 的结果只跟模型有关（骨骼名静态）→ 按模型缓存索引。
+	--   原来每发子弹都要做 9 次引擎查找，现在每个模型只查一次。
+	local boneIndexCache = {} -- [model] = { [boneName] = index | false }
+	local function ArmorBoneIndex(body, model, boneName)
+		local map = boneIndexCache[model]
+		if not map then
+			map = {}
+			boneIndexCache[model] = map
 		end
-		if IsValid(b) and b.armors and
-			(b.armors["torso"] == "mtfe11_armor" or b.armors["head"] == "mtfe11_helmet") then
-			return true
+		local idx = map[boneName]
+		if idx == nil then
+			idx = body:LookupBone(boneName) or false
+			map[boneName] = idx
+		end
+		return idx or nil
+	end
+
+	local function HitProtectedBone(ply, dmgInfo)
+		local layers = E11NTF and E11NTF.ARMOR_LAYERS
+		if not layers then return false end
+
+		local body = hg.GetCurrentCharacter and hg.GetCurrentCharacter(ply) or ply
+		if not IsValid(body) then return false end
+		local armors = ply.armors
+		if not armors then return false end
+
+		local dmgPos = dmgInfo:GetDamagePosition()
+		local model = body:GetModel()
+		for boneName, defs in pairs(layers) do
+			local boneIndex = ArmorBoneIndex(body, model, boneName)
+			if boneIndex then
+				local bonePos, boneAng = body:GetBonePosition(boneIndex)
+				if bonePos then
+					local localPos = WorldToLocal(dmgPos, localAng, bonePos, boneAng)
+					for _, layer in ipairs(defs) do
+						local armorID, _, offset, _, halfSize = layer[1], layer[2], layer[3], layer[4], layer[5]
+						if (armors["torso"] == armorID or armors["head"] == armorID) and offset and halfSize then
+							if math.abs(localPos.x - offset.x) <= halfSize.x + HIT_TOL
+								and math.abs(localPos.y - offset.y) <= halfSize.y + HIT_TOL
+								and math.abs(localPos.z - offset.z) <= halfSize.z + HIT_TOL then
+								return true
+							end
+						end
+					end
+				end
+			end
 		end
 		return false
 	end
 
 	--=====================================================================
 	-- 主缩放层：PreHomigradDamage（本体整条伤害链的最前置钩子 = 最高计算优先级）
-	--   ★ 为什么放这里：本体 sv_input.lua:762 调本钩子，紧接着 :765 就把
+	--   ★ 为什么放这里：本体 sv_input.lua:612 调本钩子，紧接着 :615 就把
 	--     dmgInfo:GetDamage() 快照进 dmg_before，之后 DamageTypeAffliction 靠它算
 	--     流血/疼痛/休克等真实伤害。如果把护甲削减放到器官层回调（Trace 之后），
 	--     dmg_before 已经取好，削减会被漏掉 → 密集命中时表现就是"防弹机制没生效"。
@@ -677,8 +614,10 @@ if SERVER then
 	--=====================================================================
 	hook.Add("PreHomigradDamage", "MTFE11_MainResist", function(ply, dmgInfo, hitgroup, ent, harm)
 		if not IsValid(dmgInfo) then return end
+
+		-- ★ 先人后甲（Gordon / 联合军同结构）：非九尾狐且两边都没穿九尾狐甲 → 直接走人
 		local mtfPly = GetMTFPly(ply)
-		local armored = HasMTFArmor(ply, ent) or (mtfPly and HasMTFArmor(mtfPly))
+		local armored = HasMTFArmor(ply) or HasMTFArmor(ent)
 		if not mtfPly and not armored then return end
 
 		-- ★ 疼痛快照：本钩子跑在本体把本次伤害的痛觉写进 org.painadd（sv_input:965）之前，
@@ -691,19 +630,19 @@ if SERVER then
 			org.mtfe11_painFrame  = CurTime()
 		end
 
-		-- ★ 护甲钝伤吸收 28%，先于身体结算（最高计算优先级：本钩子是伤害链最前置）
-		--   例：穿透指数 15、伤害 100 的子弹（躯干防护 17 时会被击穿；
-		--       头部 14 / 颈·躯干·上臂 17 同理按各自防护值判定）
+		-- ★ 护甲钝伤吸收 28%，只作用于命中点落在甲板内的子弹（腿/手/前臂/板外不吃）
+		--   例：穿透指数 15、伤害 100 的子弹（躯干防护 13 时会被击穿；
+		--       头部 9.5 / 颈·躯干·上臂 13 同理按各自防护值判定）
 		--   100 → 护甲扣 28 → 72（身体端不再额外乘任何系数）
-		if armored and dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT) then
+		if dmgInfo:IsDamageType(DMG_BULLET + DMG_BUCKSHOT)
+			and HitProtectedBone(mtfPly or ply, dmgInfo) then
 			dmgInfo:ScaleDamage(CFG.ARMOR_BLUNT_KEEP)
 		end
 	end)
 
 	--=====================================================================
-	--=====================================================================
 	-- 疼痛（走本体自己的 organ 字段，不新造字段）
-	--   疼痛：org.painadd 是本体在 sv_input:965（ISM）/ :812（原版）累加的「待入账痛觉」缓冲，
+	--   疼痛：org.painadd 是本体在 sv_input:812 累加的「待入账痛觉」缓冲，
 	--         sv_pain 每 tick 从它往 org.avgpain 里搬 → 只削这个缓冲的「本次新增量」。
 	--   ★ 为什么不能直接乘 org.pain：org.pain 由 sv_pain 每 tick 用 avgpain 重算，
 	--     乘完下一 tick 就被覆盖（旧写法等于没生效）。
@@ -751,8 +690,7 @@ if SERVER then
 	--   一次字段写入/tick，开销可忽略。
 	--=====================================================================
 	hook.Add("Org Think", "MTFE11_PainBase", function(owner, org)
-		if not org or not IsValid(owner) then return end
-		if owner.PlayerClassName ~= CLASS_NAME and owner.mtfe11_class ~= CLASS_NAME then return end
+		if not org or not IsMTF(owner) then return end
 		org.mtfe11_painBase = org.painadd or 0
 	end)
 
@@ -771,8 +709,7 @@ if SERVER then
 			local owner = org and org.owner
 			local before = org and org.painadd
 			local res = orig(ent, data)
-			if before and IsValid(owner)
-				and (owner.mtfe11_class == CLASS_NAME or owner.PlayerClassName == CLASS_NAME) then
+			if before and IsMTF(owner) then
 				local now = org.painadd or 0
 				if now > before then
 					org.painadd = before + (now - before) * PAINMUL
@@ -782,7 +719,8 @@ if SERVER then
 			return res
 		end
 	end
-	timer.Simple(0, WrapVelocityDamage)
+	WrapVelocityDamage()
+	hook.Add("InitPostEntity", "MTFE11_WrapVelocity", WrapVelocityDamage)
 
 	--=====================================================================
 	-- 重生补挂：本体 "Player Spawn"（homigrad-inventory 钩子，先注册）会同步
@@ -792,19 +730,12 @@ if SERVER then
 	--=====================================================================
 	hook.Add("Player Spawn", "MTFE11_Rebuff", function(ply)
 		if not IsValid(ply) then return end
-		-- 判定：PlayerClassName 或 mtfe11_class 任一命中都算九尾狐
-		if ply.mtfe11_class ~= CLASS_NAME and ply.PlayerClassName ~= CLASS_NAME then return end
+		if not IsMTF(ply) then return end
 
-		-- 体质：organism 可能在 Player Spawn 之后才创建 → 同步拿不到就延后一帧补
-		--   （本体 sv_organism.lua:52-59 每次重建 organism 都会把 recoilmul / legstrength /
-		--     bleedingmul 重置成 1，漏一次就等于这一条命体质全废）
-		if ply.organism then
-			ApplyBuffs(ply)
-		else
-			timer.Simple(0, function()
-				if IsValid(ply) and ply.organism then ApplyBuffs(ply) end
-			end)
-		end
+		-- 体质：organism 可能还没建好 → ApplyBuffsWhenReady 自带重试
+		--   （重生时本体 Org Clear 已把 recoilmul / legstrength / bleedingmul 重置成 1，
+		--     漏一次就等于这一条命体质全废）
+		ApplyBuffsWhenReady(ply)
 		-- 护甲必须同步补穿（延后会与本体 Player Spawn 清空 armors 产生竞态）
 		ApplyArmor(ply)
 		-- face 槽兜底：本体清甲后别的插件仍可能写入旧面罩 → 当场 + 半秒后各清一次
@@ -817,6 +748,17 @@ if SERVER then
 		-- 装备补发（夜视仪 + 耳机）；reported 置空 → 每次重生重新打印一次发装结果
 		ply.mtfe11_gear_reported = nil
 		EnsureGear(ply)
+	end)
+
+	--=====================================================================
+	-- 体质重挂（参考 NU7 sh_mtfhd.lua:442 的 Org Clear 写法）
+	--   本体每次重建 organism 都会把 recoilmul / legstrength / bleedingmul 硬写回 1；
+	--   本钩子注册晚于本体 "Main"，在"清空之后"紧接着重挂 → 不再靠 timer 猜时序。
+	--=====================================================================
+	hook.Add("Org Clear", "MTFE11_BuffsOnClear", function(org)
+		local owner = org and org.owner
+		if not IsMTF(owner) then return end
+		ApplyBuffs(owner)
 	end)
 
 	--=====================================================================
