@@ -53,6 +53,22 @@ end
 E11NTF.IsMTF = IsMTF
 
 --=====================================================================
+-- 外观校验：必须是本包引用的九尾狐模型
+--   ★ 玩家用 Z-City 外观菜单换成别的皮肤 → 整个职业被动停摆
+--     （体质 / 护甲减伤 / 疼痛削减 / 移速 / 脚步音 / 语音 / 夜视仪开关全部不生效）；
+--     换回九尾狐外观后自动恢复，并在控制台打印英文提示。
+--=====================================================================
+local MODEL_LOWER = string.lower(MODEL_PATH)
+local function ModelOK(ent)
+	if not IsValid(ent) then return false end
+	local m = ent:GetModel()
+	if m == MODEL_PATH then return true end -- 常见路径：直接比较，零分配
+	return isstring(m) and string.lower(m) == MODEL_LOWER
+end
+E11NTF.MODEL_PATH = MODEL_PATH
+E11NTF.ModelOK = ModelOK
+
+--=====================================================================
 -- Z-City 显示名前缀 + 名字颜色（只作用于 Z-City 内，不改 GMod 原生名称）
 --   本体 fake/cl_fake.lua:567-579 定义 GetPlayerName() = GetNWString("PlayerName","")；
 --   zchat 用 GetNWString("PlayerName", ply:Nick())；SWAT / Metrocop / Combine 等职业
@@ -172,7 +188,7 @@ local FACE_ARMOR = "mask2"
 -- face 槽兜底：别的插件直接写 ply.armors（旧存档 / 掉落替换 / 换职业残留）
 --   会绕过 hg.AddArmor → 这里把戴错的 face 件摘掉（只清表 + SyncArmor，不掉实体）
 local function EnforceFaceArmor(ply)
-	if not IsMTF(ply) then return end
+	if not IsMTF(ply) or not ModelOK(ply) then return end
 	local armors = ply.armors
 	if not armors then return end
 	local cur = armors["face"]
@@ -316,6 +332,7 @@ if SERVER then
 
 	net.Receive("mtfe11_nvg_toggle", function(len, ply)
 		if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME then return end
+		if not ModelOK(ply) then return end -- 外观不是九尾狐 → 夜视仪开关不响应
 		if not ply:Alive() or not ply.organism or ply.organism.otrub then return end
 
 		local nvg = FindNVG(ply)
@@ -344,6 +361,7 @@ if CLIENT then
 		local ply = LocalPlayer()
 		if not IsValid(ply) or not ply:Alive() then return end
 		if ply.PlayerClassName ~= CLASS_NAME then return end
+		if not ModelOK(ply) then return end -- 外观不是九尾狐 → 不出夜视仪开关
 
 		local org = ply.organism or {}
 		if org.otrub or org.canmove == false then return end
@@ -370,6 +388,7 @@ function CLASS.Off(self)
 	if CLIENT then return end
 
 	self.mtfe11_class = nil
+	self.mtfe11_modelOK = nil   -- 外观校验状态随职业一起清掉
 	self.MeleeDamageMul = nil    -- 恢复本体默认（读取处 or 1）
 	ZCRestoreName(self)          -- 移除 Z-City 显示名前缀，还原进职业前的名字
 
@@ -410,6 +429,9 @@ function CLASS.On(self, subClass)
 	self.mtfe11_class = CLASS_NAME
 
 	ApplyAppearance(self)
+	-- 外观初始视为正确；若外观插件随后把模型换成别的皮肤，
+	--   MTFE11_OrgTick（Org Think，0.33 秒检查一次）会关闭职业被动并在控制台提示。
+	self.mtfe11_modelOK = true
 	-- 放在外观应用之后：若本体外观流程会写显示名，这里基于最终结果加前缀
 	ZCSetName(self)
 	-- 名字颜色（深棕）：本体给名字上色只认 PlayerColor，不是 NWString
@@ -525,6 +547,7 @@ end
 local SPEED_MUL = CFG.SPEED_MUL
 hook.Add("HG_MovementCalc_2", "MTFE11_Speed", function(mul, ply, cmd, mv)
 	if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME then return end
+	if not ModelOK(ply) then return end -- 外观不是九尾狐 → 不给移速加成
 
 	mul[1] = (mul[1] or 1) * SPEED_MUL
 end)
@@ -534,16 +557,19 @@ if SERVER then
 	local PAINMUL = CFG.PAINMUL
 
 	-- 归属判定（用 On 里设置的 mtfe11_class 标记）
+	--   ★ 外观不是九尾狐模型 → 视为"职业未生效"（皮肤换回去后自动恢复）
 	local function GetMTFPly(ent)
 		local ply = ent:IsPlayer() and ent or (hg.RagdollOwner and hg.RagdollOwner(ent))
 		if not IsValid(ply) or not ply:IsPlayer() then return end
 		if ply.mtfe11_class ~= CLASS_NAME then return end
+		if not ModelOK(ply) then return end
 		return ply
 	end
 
 	-- 是否穿着九尾狐护甲：单参，活人传玩家、尸体传自己（调用处按需传两次）
+	--   ★ 外观不对时护甲也不再计算减伤（尸体同理，尸体模型＝死前模型）
 	local function HasMTFArmor(ent)
-		return IsValid(ent) and ent.armors ~= nil
+		return IsValid(ent) and ent.armors ~= nil and ModelOK(ent)
 			and (ent.armors["torso"] == "mtfe11_armor" or ent.armors["head"] == "mtfe11_helmet")
 	end
 
@@ -649,7 +675,7 @@ if SERVER then
 	--   ★ 恐惧：不做任何修改，九尾狐完全走本体原版（sv_pulse 每 tick 重算）。
 	--   ★ 覆盖三条路径：
 	--     ① 主链（子弹/爆炸/割伤…）→ Pre 同帧快照，精确到"这一发"
-	--     ② 近战等直接调 HomigradDamage 的 → 每 tick 基线（MTFE11_PainBase）
+	--     ② 近战等直接调 HomigradDamage 的 → 每 tick 基线（MTFE11_OrgTick）
 	--     ③ 摔伤/物理撞击 → 包装 hg.velocityDamage（本体在它内部才加痛）
 	--=====================================================================
 	hook.Add("HomigradDamage", "MTFE11_Toughness", function(ply, dmgInfo, hitgroup, ent, harm)
@@ -672,7 +698,7 @@ if SERVER then
 			org.mtfe11_painBefore = nil
 			org.mtfe11_painFrame = nil
 		else
-			-- ② 近战这类不经过 Pre 的伤害：用本 tick 基线（MTFE11_PainBase 每 tick 刷新）
+			-- ② 近战这类不经过 Pre 的伤害：用本 tick 基线（MTFE11_OrgTick 每 tick 刷新）
 			local base = org.mtfe11_painBase
 			if base and painadd > base then
 				painadd = base + (painadd - base) * PAINMUL
@@ -685,13 +711,44 @@ if SERVER then
 	end)
 
 	--=====================================================================
-	-- 疼痛基线：每 tick 记一次 org.painadd，给"不走 PreHomigradDamage"的伤害当参照
-	--   （近战 weapon_melee、药品等直接调 HomigradDamage 的路径）
-	--   一次字段写入/tick，开销可忽略。
+	-- Org Think 统一钩子（搭本体 10Hz 便车，整包只注册这一个）
+	--   ① 疼痛基线：每 tick 记一次 org.painadd（给不走 Pre 的伤害当参照）
+	--   ② 外观看门狗：每人每 0.33 秒才检查一次模型（换皮肤是低频操作）
+	--   合并后每个 organism 每 tick 只付一次钩子调用，且非九尾狐在首行就返回。
 	--=====================================================================
-	hook.Add("Org Think", "MTFE11_PainBase", function(owner, org)
-		if not org or not IsMTF(owner) then return end
-		org.mtfe11_painBase = org.painadd or 0
+	hook.Add("Org Think", "MTFE11_OrgTick", function(owner, org)
+		if not org or not IsValid(owner) or not IsMTF(owner) then return end
+
+		-- ② 外观（低频）
+		local now = CurTime()
+		if now >= (owner.mtfe11_nextModelCheck or 0) then
+			owner.mtfe11_nextModelCheck = now + 0.33
+			local ok = ModelOK(owner)
+			if ok ~= owner.mtfe11_modelOK then
+				owner.mtfe11_modelOK = ok
+				if ok then
+					ApplyBuffs(owner) -- 外观换回来了：体质补回
+					local msg = "[E11NTF] " .. owner:Nick() .. " restored the E11 model - class features re-enabled."
+					print(msg)
+					owner:PrintMessage(HUD_PRINTCONSOLE, msg)
+				else
+					-- 外表不是九尾狐：撤掉体质被动（各伤害/移速钩子仍会按 ModelOK 即时跳过）
+					org.recoilmul = nil
+					org.bleedingmul = 1
+					org.legstrength = nil
+					if org.stamina then org.stamina["regen"] = 1 end
+					owner.MeleeDamageMul = nil
+					local msg = "[E11NTF] " .. owner:Nick() .. " is not using the E11 model - class features disabled until the E11 appearance is restored."
+					print(msg)
+					owner:PrintMessage(HUD_PRINTCONSOLE, msg)
+				end
+			end
+		end
+
+		-- ① 疼痛基线（外观不对时不维护；缓冲会在恢复后重新同步）
+		if owner.mtfe11_modelOK ~= false then
+			org.mtfe11_painBase = org.painadd or 0
+		end
 	end)
 
 	--=====================================================================
@@ -709,7 +766,7 @@ if SERVER then
 			local owner = org and org.owner
 			local before = org and org.painadd
 			local res = orig(ent, data)
-			if before and IsMTF(owner) then
+			if before and IsMTF(owner) and ModelOK(owner) then
 				local now = org.painadd or 0
 				if now > before then
 					org.painadd = before + (now - before) * PAINMUL
@@ -762,6 +819,10 @@ if SERVER then
 	end)
 
 	--=====================================================================
+	-- （外观 / 疼痛基线已合并到上面的 MTFE11_OrgTick，这里不再单独挂 Org Think）
+	--=====================================================================
+
+	--=====================================================================
 	-- 控制台指令：切换职业（便于测试）
 	--=====================================================================
 	concommand.Add("mtfe11_class", function(ply, cmd, args)
@@ -803,6 +864,7 @@ if SERVER then
 
 	hook.Add("HG_PlayerFootstep", "MTFE11_Footsteps", function(ply, pos, foot, sound, volume, rf)
 		if not (ply:Alive() and ply.PlayerClassName == CLASS_NAME) then return end
+		if not ModelOK(ply) then return end -- 外观不是九尾狐 → 用回本体脚步音
 		local ent = hg.GetCurrentCharacter(ply)
 		if (ply:IsWalking() or ply:Crouching()) or ent ~= ply then return end
 

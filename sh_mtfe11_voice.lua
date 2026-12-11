@@ -53,6 +53,11 @@ local VOICE_START = "ntf_vo/voice_start.mp3"
 -- 痛呼替换音：不加入 NAMED_VOICES 轮盘表，只替换本体痛呼路径
 local PAIN_SOUND = "ntf_vo/pain.mp3"
 
+-- 外观校验：沿用主文件的 E11NTF.ModelOK（主文件先加载；缺失时视为通过，避免旧版本报错）
+local function ModelOK(ply)
+	return not E11NTF.ModelOK or E11NTF.ModelOK(ply)
+end
+
 local function IsPainPhrase(phrase)
 	if not isstring(phrase) then return false end
 	return string.find(phrase, "vo/npc/male01/pain", 1, true) ~= nil
@@ -65,6 +70,7 @@ end
 
 local function PlayEventSound(ply, snd)
 	if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME or not ply:Alive() then return end
+	if not ModelOK(ply) then return end -- 外观不是九尾狐 → 不播事件音
 	if ply.organism and ply.organism.otrub then return end
 	ply:EmitSound(snd, 75, 100, 1, CHAN_AUTO)
 end
@@ -78,6 +84,7 @@ if SERVER then
 	local function PlayVoice(ply, snd)
 		if not IsValid(ply) or not ply:IsPlayer() or not ply:Alive() then return end
 		if ply.PlayerClassName ~= CLASS_NAME then return end
+		if not ModelOK(ply) then return end -- 外观不是九尾狐 → 不发 NTF 语音
 		-- 白名单校验：只允许具名 NTF 音，防注入任意音效
 		if not E11NTF.VALID_SOUNDS[snd] then return end
 		-- ★ 不做文件存在性校验：sound.Exists 是【客户端专用】，服务端为 nil，
@@ -111,6 +118,7 @@ if SERVER then
 	-- 痛呼替换：只接管本体 pain / moan / ow 路径，轮盘句库不变
 	hook.Add("HG_ReplacePhrase", "MTFE11_PainVoice", function(ply, phrase, muffed, pitch)
 		if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME then return end
+		if not ModelOK(ply) then return end -- 外观不是九尾狐 → 痛呼走本体原版
 		if not IsPainPhrase(phrase) then return end
 		return ply, PAIN_SOUND, muffed, pitch
 	end)
@@ -118,6 +126,7 @@ if SERVER then
 	-- 烧伤惨叫也走同一条痛呼音
 	hook.Add("HG_ReplaceBurnPhrase", "MTFE11_BurnPainVoice", function(ply)
 		if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME then return end
+		if not ModelOK(ply) then return end
 		return ply, PAIN_SOUND
 	end)
 
@@ -125,6 +134,7 @@ if SERVER then
 	-- pain >= 60 是本体 "Yell in pain" 阈值；随机触发 + 10~25 秒冷却，避免连喊。
 	hook.Add("Org Think", "MTFE11_AutoPainVoice", function(owner, org)
 		if not IsValid(owner) or owner.PlayerClassName ~= CLASS_NAME then return end
+		if not ModelOK(owner) then return end -- 外观不是九尾狐 → 不自动痛呼
 		if not org or not owner:Alive() or org.otrub or (org.pain or 0) < 60 then return end
 		if (owner.mtfe11_autoPainCD or 0) > CurTime() then return end
 		if math.random(1, 50) ~= 1 then return end
@@ -143,6 +153,7 @@ if SERVER then
 	--     pain / moan 音换成九尾狐专属 PAIN_SOUND；变调与 mask2 闷音保留。
 	hook.Add("HG_CanDoPhrase", "MTFE11_PhraseHijack", function(ply)
 		if not IsValid(ply) or ply.PlayerClassName ~= CLASS_NAME then return end
+		if not ModelOK(ply) then return end -- 外观不是九尾狐 → 交给本体原版短语
 		if not ply:Alive() or (ply.organism and ply.organism.otrub) then return true end
 		if ply.organism and (ply.organism.pain or 0) > 60 then return end -- 痛呼走本体原版
 		local v = E11NTF.NAMED_VOICES[math.random(#E11NTF.NAMED_VOICES)]
@@ -174,6 +185,7 @@ if CLIENT then
 		local ply = LocalPlayer()
 		if not IsValid(ply) or not ply:Alive() then return end
 		if ply.PlayerClassName ~= CLASS_NAME then return end
+		if not ModelOK(ply) then return end -- 外观不是九尾狐 → 轮盘保留本体 "Do Phrase"
 
 		local org = ply.organism or {}
 		if org.otrub or org.canmove == false then return end

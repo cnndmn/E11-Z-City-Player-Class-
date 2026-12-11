@@ -179,6 +179,8 @@ if SERVER then
 	local function MTFE11Protect(org, bone, dmg, dmgInfo, placement, armorID, boneindex, dir, hit, ricochet, organ)
 		local owner = org.owner
 		if not IsValid(owner) then return 0 end
+		-- 外观不是九尾狐模型 → 护甲不参与判定（子弹直接穿过去，不减伤不停弹）
+		if E11NTF.ModelOK and not E11NTF.ModelOK(owner) then return 0 end
 
 		-- ★ 分层防弹指数：命中哪块板就用哪块板的 rating（organ[8]）。
 		--   本体 sv_input.lua:33 / :51 的 Trace_Bullet / Trace_Blast 都把命中的
